@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start -p ${PORT:-3000}",
     "lint": "eslint",
-    "migrate:supabase": "node scripts/migrate-to-supabase.mjs"
+    "migrate:supabase": "node scripts/migrate-to-supabase.mjs",
+    "sync:transacciones": "node --experimental-strip-types scripts/sync-transacciones.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.47.0",

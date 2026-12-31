@@ -66,6 +66,16 @@ export const DEFAULT_REGLAS_CLASIFICACION: ReglaClasificacion[] = [
     activa: true,
     prioridad: 8,
   },
+  {
+    id: "rule-sub-siacap",
+    nombre: "SIACAP → Inversión",
+    campo: "subcategoria",
+    operador: "contains",
+    patron: "siacap",
+    tipo_destino: "inversion",
+    activa: true,
+    prioridad: 9,
+  },
 ];
 
 // ─── RFC-4180 CSV line parser ────────────────────────────────────────────────

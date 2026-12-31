@@ -2,8 +2,9 @@
 .env.local
 .env*.local
 
-# Archivos csv
+# Archivos de datos locales privados
 *.csv
+data/
 
 # Python
 .venv/
