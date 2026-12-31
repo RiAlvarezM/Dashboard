@@ -180,9 +180,7 @@ export function AdminClient({
         editingUser ? "Usuario actualizado" : "Usuario creado",
         editingUser
           ? `Se actualizaron el rol y permisos de ${nombre}.`
-          : password.trim()
-          ? `Cuenta creada para ${email} con contraseña asignada.`
-          : `Se envió invitación por correo a ${email}.`
+          : `Cuenta creada en Firebase Auth para ${email}.`
       );
     } catch (err) {
       toast.error("Error en gestión de usuario", err instanceof Error ? err.message : String(err));
@@ -274,23 +272,16 @@ export function AdminClient({
         </Card>
       )}
 
-      {(tableMissing || !serviceRoleConfigured) && (
+      {!serviceRoleConfigured && (
         <Card className="border-warning/40 bg-warning/5">
           <CardContent className="py-4 space-y-2 text-xs">
             <div className="flex items-center gap-2 font-semibold text-foreground">
               <AlertTriangle className="h-4 w-4 text-warning" />
-              Configuración pendiente para administración completa con Supabase Auth
+              Configuración pendiente para Firebase Admin SDK (networth-algam-dev)
             </div>
-            {tableMissing && (
-              <p className="text-muted-foreground">
-                1. Ejecuta <code className="text-foreground">web/db/schema-supabase.sql</code> en Supabase SQL Editor para crear la tabla <code className="text-warning">user_profiles</code>.
-              </p>
-            )}
-            {!serviceRoleConfigured && (
-              <p className="text-muted-foreground">
-                2. Agrega <code className="text-warning">SUPABASE_SERVICE_ROLE_KEY=tu-service-role-key</code> en <code className="text-foreground">web/.env.local</code> (y en las variables de entorno del servidor en producción — nunca con prefijo <code className="text-foreground">NEXT_PUBLIC_</code>) para habilitar crear, invitar, desactivar y eliminar cuentas de Supabase Auth desde esta consola.
-              </p>
-            )}
+            <p className="text-muted-foreground">
+              Agrega <code className="text-warning">FIREBASE_SERVICE_ACCOUNT_KEY</code> en tus variables de entorno del servidor (o guarda la llave privada JSON en <code className="text-foreground">web/data/firebase-service-account.json</code> en local) para habilitar crear, desactivar y eliminar usuarios de Firebase Auth desde esta consola.
+            </p>
           </CardContent>
         </Card>
       )}
@@ -301,10 +292,10 @@ export function AdminClient({
         <StatCard label="Activos" value={String(activeCount)} valueClassName="text-positive" subValue="con acceso" />
         <StatCard label="Administradores" value={String(adminCount)} valueClassName="text-primary" subValue="control total" />
         <StatCard
-          label="Auth Admin API"
-          value={serviceRoleConfigured ? "Conectada" : "Pendiente"}
+          label="Firebase Admin"
+          value={serviceRoleConfigured ? "Conectado" : "Pendiente"}
           valueClassName={serviceRoleConfigured ? "text-positive" : "text-warning"}
-          subValue={serviceRoleConfigured ? "Service Role activa" : "Falta SERVICE_ROLE_KEY"}
+          subValue={serviceRoleConfigured ? "Service Account activa" : "Falta Service Account"}
         />
       </div>
 
@@ -433,11 +424,11 @@ export function AdminClient({
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editingUser ? "Editar Usuario y Permisos" : "Crear / Invitar Usuario"}</DialogTitle>
+            <DialogTitle>{editingUser ? "Editar Usuario y Permisos" : "Crear Usuario en Firebase Auth"}</DialogTitle>
             <DialogDescription>
               {editingUser
                 ? "Ajusta el rol, estado y módulos habilitados para este usuario."
-                : "Si asignas una contraseña inicial (mín. 6 caracteres), la cuenta se crea lista para ingresar; si la dejas vacía, Supabase enviará un correo de invitación."}
+                : "Asigna una contraseña inicial (mínimo 6 caracteres) para crear la cuenta lista para ingresar en Firebase Auth."}
             </DialogDescription>
           </DialogHeader>
 
@@ -484,7 +475,7 @@ export function AdminClient({
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={editingUser ? "Dejar vacío para no cambiar" : "Vacío = enviar invitación por email"}
+                  placeholder={editingUser ? "Dejar vacío para no cambiar" : "Mínimo 6 caracteres"}
                   className="h-9 mt-1"
                 />
               </div>

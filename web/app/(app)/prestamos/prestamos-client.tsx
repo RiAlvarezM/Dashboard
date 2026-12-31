@@ -151,7 +151,7 @@ export function PrestamosClient({ initialData, onReload }: Props) {
     setData({ prestamos: remaining });
     setSelectedId(remaining[0]?.id || "");
     setDeleteOpen(false);
-    toast.info("Préstamo eliminado de la lista", "Presiona Guardar para confirmar el cambio en Supabase.");
+    toast.info("Préstamo eliminado de la lista", "Presiona Guardar para confirmar el cambio en Firebase.");
   };
 
   const handleSave = async () => {

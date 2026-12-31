@@ -346,7 +346,7 @@ export function FlujoRealClient({
         setActiveTab("resumen");
         toast.info(
           "Conciliado en vista previa local",
-          `${applyPlanCounts.toInsert} nuevos, ${applyPlanCounts.toReplace} reemplazados, ${applyPlanCounts.toSkip} omitidos. Ejecuta schema-supabase.sql para persistir en Supabase.`
+          `${applyPlanCounts.toInsert} nuevos, ${applyPlanCounts.toReplace} reemplazados, ${applyPlanCounts.toSkip} omitidos. Configura Firebase Firestore para persistir permanentemente.`
         );
         return;
       }
@@ -380,7 +380,7 @@ export function FlujoRealClient({
     );
     if (tableMissing) return;
     try {
-      await updateTransaccion(tx.id, { tipo_real: newTipo, clasificacion_manual: true });
+      await updateTransaccion(tx.id, { tipo_real: newTipo, clasificacion_manual: true }, tx.fecha);
       toast.success("Clasificación actualizada", `"${tx.subcategoria || tx.categoria}" → ${TIPO_LABELS[newTipo]}`);
     } catch (err) {
       toast.error("Error al actualizar", err instanceof Error ? err.message : String(err));
@@ -431,11 +431,12 @@ export function FlujoRealClient({
   const handleDeleteTx = async () => {
     if (!deleteTxId) return;
     const id = deleteTxId;
+    const found = transacciones.find((t) => t.id === id);
     setTransacciones((prev) => prev.filter((t) => t.id !== id));
     setDeleteTxId(null);
     if (tableMissing) return;
     try {
-      await deleteTransaccion(id);
+      await deleteTransaccion(id, found?.fecha);
       toast.success("Movimiento eliminado");
     } catch (err) {
       toast.error("Error al eliminar", err instanceof Error ? err.message : String(err));
@@ -527,10 +528,10 @@ export function FlujoRealClient({
             <AlertTriangle className="h-5 w-5 text-warning shrink-0 mt-0.5" />
             <div className="text-xs space-y-1">
               <p className="font-semibold text-foreground">
-                Falta crear la tabla <code className="text-warning">transacciones</code> en Supabase
+                Firestore aún no está configurado en este entorno
               </p>
               <p className="text-muted-foreground">
-                Ejecuta <code className="text-foreground">web/db/schema-supabase.sql</code> en el SQL Editor de Supabase para guardar tus movimientos permanentemente. Mientras tanto, puedes usar la pestaña <strong>Importar &amp; Conciliar</strong> en vista previa local.
+                Configura las variables de Firebase (`NEXT_PUBLIC_FIREBASE_*`) en <code className="text-foreground">web/.env.local</code> y aplica <code className="text-foreground">web/firestore.rules</code>.
               </p>
             </div>
           </CardContent>

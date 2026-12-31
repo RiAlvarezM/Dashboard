@@ -1,76 +1,84 @@
 /**
- * auth.ts - Supabase Authentication
+ * auth.ts — Firebase Authentication
  */
 
-import { supabase } from "./data";
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signOut as fbSignOut,
+  updateProfile,
+  onAuthStateChanged,
+  type User,
+} from "firebase/auth";
+import { firebaseAuth } from "./firebase";
 
 export interface AuthUser {
   id: string;
   email: string;
   user_metadata?: {
     name?: string;
+    role?: string;
   };
 }
 
-// Signup
-export async function signUp(email: string, password: string, name: string) {
-  const { data, error } = await supabase.auth.signUp({
-    email,
-    password,
-    options: {
-      data: {
-        name,
-      },
-    },
-  });
-
-  if (error) throw error;
-  return data;
-}
-
-// Login
-export async function signIn(email: string, password: string) {
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email,
-    password,
-  });
-
-  if (error) throw error;
-  return data;
-}
-
-// Logout
-export async function signOut() {
-  const { error } = await supabase.auth.signOut();
-  if (error) throw error;
-}
-
-// Get current user
-export async function getUser(): Promise<AuthUser | null> {
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return null;
-
+function mapUser(u: User | null): AuthUser | null {
+  if (!u) return null;
   return {
-    id: user.id,
-    email: user.email || "",
-    user_metadata: user.user_metadata,
+    id: u.uid,
+    email: u.email || "",
+    user_metadata: {
+      name: u.displayName || undefined,
+    },
   };
 }
 
-// Listen to auth changes
+export async function signUp(email: string, password: string, name: string) {
+  const cred = await createUserWithEmailAndPassword(firebaseAuth, email, password);
+  if (name.trim()) {
+    await updateProfile(cred.user, { displayName: name.trim() });
+  }
+  return mapUser(cred.user);
+}
+
+export async function signIn(email: string, password: string) {
+  const cred = await signInWithEmailAndPassword(firebaseAuth, email, password);
+  return mapUser(cred.user);
+}
+
+export async function signOut() {
+  await fbSignOut(firebaseAuth);
+}
+
+export async function getUser(): Promise<AuthUser | null> {
+  if (firebaseAuth.currentUser) {
+    return mapUser(firebaseAuth.currentUser);
+  }
+  return new Promise((resolve) => {
+    const unsubscribe = onAuthStateChanged(firebaseAuth, (u) => {
+      unsubscribe();
+      resolve(mapUser(u));
+    });
+  });
+}
+
+export async function getIdToken(): Promise<string | null> {
+  const u = firebaseAuth.currentUser;
+  if (u) return u.getIdToken();
+  return new Promise((resolve) => {
+    const unsubscribe = onAuthStateChanged(firebaseAuth, async (user) => {
+      unsubscribe();
+      if (!user) return resolve(null);
+      try {
+        resolve(await user.getIdToken());
+      } catch {
+        resolve(null);
+      }
+    });
+  });
+}
+
 export function onAuthStateChange(callback: (user: AuthUser | null) => void) {
-  return supabase.auth.onAuthStateChange(async (event, session) => {
-    if (session?.user) {
-      callback({
-        id: session.user.id,
-        email: session.user.email || "",
-        user_metadata: session.user.user_metadata,
-      });
-    } else {
-      callback(null);
-    }
+  return onAuthStateChanged(firebaseAuth, (u) => {
+    callback(mapUser(u));
   });
 }

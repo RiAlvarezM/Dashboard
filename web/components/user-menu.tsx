@@ -2,17 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { signOut, getUser } from "@/lib/auth";
+import { signOut, onAuthStateChange, type AuthUser } from "@/lib/auth";
 import { LogOut, User } from "lucide-react";
-
-interface AuthUser {
-  id: string;
-  email: string;
-  user_metadata?: {
-    name?: string;
-    role?: string;
-  };
-}
 
 export function UserMenu() {
   const router = useRouter();
@@ -20,18 +11,11 @@ export function UserMenu() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    async function loadUser() {
-      try {
-        const currentUser = await getUser();
-        setUser(currentUser);
-      } catch (error) {
-        console.error("Error loading user:", error);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    loadUser();
+    const unsubscribe = onAuthStateChange((currentUser) => {
+      setUser(currentUser);
+      setLoading(false);
+    });
+    return () => unsubscribe();
   }, []);
 
   const handleLogout = async () => {

@@ -7,12 +7,9 @@
     "build": "next build",
     "start": "next start -p ${PORT:-3000}",
     "lint": "eslint",
-    "migrate:supabase": "node scripts/migrate-to-supabase.mjs",
     "sync:transacciones": "node --experimental-strip-types scripts/sync-transacciones.mjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.47.0",
-    "@supabase/ssr": "^0.4.0",
     "@radix-ui/react-avatar": "^1.1.11",
     "@radix-ui/react-checkbox": "^1.3.3",
     "@radix-ui/react-collapsible": "^1.1.12",
@@ -32,6 +29,8 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
+    "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0",
     "lucide-react": "^1.8.0",
     "next": "16.2.3",
     "next-themes": "^0.4.6",

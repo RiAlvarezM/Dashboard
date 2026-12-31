@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getNetWorthDB, appendNetWorthRecord, deleteNetWorthRecord } from "@/lib/data";
-import { getAuthenticatedClient } from "@/app/api/lib";
 import type { NetWorthRecord } from "@/types";
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   try {
-    const client = getAuthenticatedClient(req);
-    return NextResponse.json(await getNetWorthDB(client));
+    return NextResponse.json(await getNetWorthDB());
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
@@ -18,8 +16,7 @@ export async function POST(req: NextRequest) {
       NetWorthRecord,
       "Fecha" | "Ahorro" | "Inversion" | "Jubilacion" | "Deuda" | "Prestamo"
     >;
-    const client = getAuthenticatedClient(req);
-    await appendNetWorthRecord(body, client);
+    await appendNetWorthRecord(body);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
@@ -29,8 +26,7 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const { fecha } = (await req.json()) as { fecha: string };
-    const client = getAuthenticatedClient(req);
-    await deleteNetWorthRecord(fecha, client);
+    await deleteNetWorthRecord(fecha);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
