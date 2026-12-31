@@ -10,6 +10,7 @@ interface AuthUser {
   email: string;
   user_metadata?: {
     name?: string;
+    role?: string;
   };
 }
 
@@ -42,26 +43,27 @@ export function UserMenu() {
     }
   };
 
-  if (loading) return null;
-
-  if (!user) return null;
+  if (loading || !user) return null;
 
   return (
-    <div className="border-t border-gray-200 p-4 space-y-3">
-      <div className="flex items-center gap-2 text-sm text-gray-600">
-        <User className="w-4 h-4" />
-        <div className="flex-1 truncate">
-          <p className="font-medium text-gray-900 truncate">
-            {user.user_metadata?.name || user.email}
+    <div className="border-t border-border p-3 space-y-2">
+      <div className="flex items-center gap-2.5 px-2 py-1 text-sm">
+        <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/15 text-primary shrink-0">
+          <User className="w-3.5 h-3.5" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-xs font-medium text-foreground truncate">
+            {user.user_metadata?.name || user.email.split("@")[0]}
           </p>
-          <p className="text-xs text-gray-500 truncate">{user.email}</p>
+          <p className="text-[11px] text-muted-foreground truncate">{user.email}</p>
         </div>
       </div>
       <button
+        type="button"
         onClick={handleLogout}
-        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded-lg transition"
+        className="w-full flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors cursor-pointer"
       >
-        <LogOut className="w-4 h-4" />
+        <LogOut className="w-3.5 h-3.5" />
         Cerrar sesión
       </button>
     </div>

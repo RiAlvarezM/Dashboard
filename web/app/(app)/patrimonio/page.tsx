@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { PatrimonioClient } from "./patrimonio-client";
 import { getCuentas, getNetWorthDB, getPropiedades, getVehiculos } from "@/lib/data";
 import { calcularAutomovilesFromList, calcularPropiedades } from "@/lib/calculations";
@@ -14,35 +14,35 @@ export default function PatrimonioPage() {
   const [loading, setLoading] = useState(true);
   const today = new Date().toISOString().split("T")[0];
 
-  useEffect(() => {
-    async function loadData() {
-      try {
-        const [c, h, p, v] = await Promise.all([
-          getCuentas(),
-          getNetWorthDB(),
-          getPropiedades(),
-          getVehiculos(),
-        ]);
-        setCuentas(c);
-        setHistorial(h);
-        setPropiedades(p);
-        setVehiculos(v);
-      } catch (error) {
-        console.error("Error loading data:", error);
-      } finally {
-        setLoading(false);
-      }
+  const loadData = useCallback(async () => {
+    try {
+      const [c, h, p, v] = await Promise.all([
+        getCuentas(),
+        getNetWorthDB(),
+        getPropiedades(),
+        getVehiculos(),
+      ]);
+      setCuentas(c);
+      setHistorial(h);
+      setPropiedades(p);
+      setVehiculos(v);
+    } catch (error) {
+      console.error("Error loading patrimonio:", error);
+    } finally {
+      setLoading(false);
     }
-
-    loadData();
   }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
+      <div className="flex items-center justify-center min-h-[60vh]">
         <div className="text-center">
           <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-          <p className="mt-4 text-muted-foreground">Cargando datos...</p>
+          <p className="mt-4 text-muted-foreground">Cargando patrimonio...</p>
         </div>
       </div>
     );
@@ -66,6 +66,7 @@ export default function PatrimonioPage() {
       automoviles={automoviles}
       lastValues={lastValues}
       today={today}
+      onReload={loadData}
     />
   );
 }

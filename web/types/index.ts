@@ -117,17 +117,17 @@ export interface PuntosRecord {
 }
 
 export interface PuntoConfig {
-  id: string; // The key used in the CSV, e.g., "Global_TC_GG"
-  nombre: string; // Display name
-  color: string; // Hex color for charts
-  equivalencia_dolar: number; // How much 1 point is worth in dollars
-  grupo: string; // Group for chart/stat grouping, e.g., "Tarjetas", "Millas", "Hoteles"
+  id: string;
+  nombre: string;
+  color: string;
+  equivalencia_dolar: number;
+  grupo: string;
 }
 
 export interface PuntosGrupo {
   nombre: string;
-  color_stat?: string; // CSS class for the stat card value
-  sub_label?: string; // Sub-label for the stat card
+  color_stat?: string;
+  sub_label?: string;
 }
 
 export interface PuntosData {
@@ -170,4 +170,80 @@ export interface TarjetasData {
     categorias: string[];
     cuentas_extra: string[];
   };
+}
+
+// ─── Día a Día / Flujo de Caja Real ──────────────────────────────────────────
+
+export type TipoOrigen = "gasto" | "ingreso" | "transferencia";
+export type TipoReal = "gasto" | "inversion" | "ingreso" | "transferencia";
+
+export interface Transaccion {
+  id: string;
+  fecha: string; // YYYY-MM-DD
+  tipo_origen: TipoOrigen;
+  tipo_real: TipoReal;
+  categoria: string;
+  subcategoria: string;
+  monto: number;
+  cuenta: string;
+  cuenta_destino?: string;
+  beneficiario?: string;
+  notas?: string;
+  device?: string;
+  clasificacion_manual?: boolean;
+}
+
+export type ReglaCampo = "categoria" | "subcategoria" | "cuenta" | "notas" | "beneficiario";
+export type ReglaOperador = "equals" | "contains";
+
+export interface ReglaClasificacion {
+  id: string;
+  nombre: string;
+  campo: ReglaCampo;
+  operador: ReglaOperador;
+  patron: string;
+  tipo_destino: "inversion" | "gasto" | "transferencia";
+  activa: boolean;
+  prioridad: number;
+}
+
+export interface BudgetSummaryRow {
+  categoria: string;
+  subcategoria: string;
+  budget: number;
+  real: number;
+  saldo: number;
+}
+
+// ─── Consola de Administración de Usuarios ───────────────────────────────────
+
+export type UserRole = "admin" | "miembro" | "lectura";
+
+export type ModuleKey =
+  | "analisis"
+  | "patrimonio"
+  | "flujo_real"
+  | "prestamos"
+  | "jubilacion"
+  | "presupuesto"
+  | "flujo"
+  | "flujo_mensual"
+  | "simuladores"
+  | "puntos"
+  | "configuracion"
+  | "admin";
+
+export type UserPermissions = Partial<Record<ModuleKey, boolean>>;
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  nombre: string;
+  alias: string;
+  rol: UserRole;
+  activo: boolean;
+  permisos: UserPermissions;
+  last_sign_in_at?: string | null;
+  email_confirmed_at?: string | null;
+  created_at?: string | null;
 }

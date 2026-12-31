@@ -1,29 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getTarjetas } from "@/lib/data";
+import { getTarjetas, saveTarjetas } from "@/lib/data";
 import { getAuthenticatedClient } from "@/app/api/lib";
 import type { TarjetasData } from "@/types";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    return NextResponse.json(await getTarjetas());
+    const client = getAuthenticatedClient(req);
+    return NextResponse.json(await getTarjetas(client));
   } catch (e) {
-    return NextResponse.json({ error: String(e) }, { status: 500 });
+    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
 }
 
 export async function PUT(req: NextRequest) {
   try {
-    const data = await req.json() as TarjetasData;
-    const supabase = getAuthenticatedClient(req);
-    const { error } = await supabase.from("config").upsert({
-      key: "tarjetas",
-      value: data,
-    });
-    if (error) throw error;
+    const incoming = (await req.json()) as Partial<TarjetasData>;
+    const client = getAuthenticatedClient(req);
+    const current = await getTarjetas(client);
+    const merged: TarjetasData = {
+      tarjetas: incoming.tarjetas ?? current.tarjetas,
+      fuentes_disponible: incoming.fuentes_disponible ?? current.fuentes_disponible,
+    };
+    await saveTarjetas(merged, client);
     return NextResponse.json({ ok: true });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    console.error("Error saving tarjetas:", msg);
-    return NextResponse.json({ error: msg }, { status: 500 });
+    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
 }

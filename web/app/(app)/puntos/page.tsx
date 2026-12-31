@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { PuntosClient } from "./puntos-client";
 import { getPuntos, getPuntosConfig } from "@/lib/data";
 import type { PuntosRecord, PuntosData } from "@/types";
@@ -15,32 +15,32 @@ export default function PuntosPage() {
   const [config, setConfig] = useState<PuntosData>(DEFAULT_CONFIG);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    async function loadData() {
-      try {
-        const [p, c] = await Promise.all([getPuntos(), getPuntosConfig()]);
-        setPuntos(p);
-        setConfig(c);
-      } catch (error) {
-        console.error("Error loading puntos:", error);
-      } finally {
-        setLoading(false);
-      }
+  const loadData = useCallback(async () => {
+    try {
+      const [p, c] = await Promise.all([getPuntos(), getPuntosConfig()]);
+      setPuntos(p);
+      setConfig(c);
+    } catch (error) {
+      console.error("Error loading puntos:", error);
+    } finally {
+      setLoading(false);
     }
-
-    loadData();
   }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
+      <div className="flex items-center justify-center min-h-[60vh]">
         <div className="text-center">
           <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-          <p className="mt-4 text-muted-foreground">Cargando datos...</p>
+          <p className="mt-4 text-muted-foreground">Cargando puntos...</p>
         </div>
       </div>
     );
   }
 
-  return <PuntosClient initialPuntos={puntos} config={config} />;
+  return <PuntosClient initialPuntos={puntos} config={config} onReload={loadData} />;
 }

@@ -1,29 +1,24 @@
-import { NextResponse } from "next/server";
-import { getPerfil } from "@/lib/data";
+import { NextRequest, NextResponse } from "next/server";
+import { getPerfil, savePerfil } from "@/lib/data";
 import { getAuthenticatedClient } from "@/app/api/lib";
 import type { PerfilConfig } from "@/types";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    return NextResponse.json(await getPerfil());
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to load perfil" }, { status: 500 });
+    const client = getAuthenticatedClient(req);
+    return NextResponse.json(await getPerfil(client));
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
 }
 
-export async function PUT(request: Request) {
+export async function PUT(req: NextRequest) {
   try {
-    const data = await request.json() as PerfilConfig;
-    const supabase = getAuthenticatedClient(request);
-    const { error } = await supabase.from("config").upsert({
-      key: "perfil",
-      value: data,
-    });
-    if (error) throw error;
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : "Failed to save perfil";
-    console.error("Error saving perfil:", msg);
-    return NextResponse.json({ error: msg }, { status: 500 });
+    const data = (await req.json()) as PerfilConfig;
+    const client = getAuthenticatedClient(req);
+    await savePerfil(data, client);
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
 }

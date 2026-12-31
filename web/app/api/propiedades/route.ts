@@ -1,29 +1,24 @@
-import { NextResponse } from "next/server";
-import { getPropiedades } from "@/lib/data";
+import { NextRequest, NextResponse } from "next/server";
+import { getPropiedades, savePropiedades } from "@/lib/data";
 import { getAuthenticatedClient } from "@/app/api/lib";
 import type { Propiedad } from "@/types";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    return NextResponse.json(await getPropiedades());
-  } catch (error) {
-    return NextResponse.json({ error: "Failed to load propiedades" }, { status: 500 });
+    const client = getAuthenticatedClient(req);
+    return NextResponse.json(await getPropiedades(client));
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
 }
 
-export async function PUT(request: Request) {
+export async function PUT(req: NextRequest) {
   try {
-    const data = await request.json() as Propiedad[];
-    const supabase = getAuthenticatedClient(request);
-    const { error } = await supabase.from("config").upsert({
-      key: "propiedades",
-      value: data,
-    });
-    if (error) throw error;
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : "Failed to save propiedades";
-    console.error("Error saving propiedades:", msg);
-    return NextResponse.json({ error: msg }, { status: 500 });
+    const data = (await req.json()) as Propiedad[];
+    const client = getAuthenticatedClient(req);
+    await savePropiedades(data, client);
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
 }

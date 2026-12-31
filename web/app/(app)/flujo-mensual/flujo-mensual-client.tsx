@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import type { Cuenta, TarjetaConfig, TarjetasData } from "@/types";
+import { saveTarjetas, saveCuentas } from "@/lib/data";
 import { formatCurrency, cn } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatCard } from "@/components/ui/stat-card";
@@ -8,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { useToast } from "@/components/ui/toast";
 import {
   CreditCard,
   CheckCircle2,
@@ -20,16 +23,7 @@ import {
   Save,
 } from "lucide-react";
 
-/* ───────────────────── Types ───────────────────── */
-
-interface TarjetaConSaldo {
-  id: string;
-  nombre: string;
-  cuenta_ref: string;
-  fecha_corte: number;
-  seguro_tipo: string;
-  seguro_params: Record<string, number>;
-  pagable_via_banesco: boolean;
+interface TarjetaConSaldo extends TarjetaConfig {
   saldo: number;
 }
 
@@ -40,8 +34,11 @@ interface CuentaDisponible {
 
 interface Props {
   tarjetas: TarjetaConSaldo[];
+  tarjetasConfig: TarjetasData;
+  cuentas: Cuenta[];
   disponible: number;
   cuentasDisponible: CuentaDisponible[];
+  onReload: () => Promise<void>;
 }
 
 interface TimelineEntry {
@@ -61,16 +58,12 @@ interface TimelineEntry {
   incluyeConsolidados?: { nombre: string; saldo: number; seguro: number }[];
 }
 
-/* ───────────────────── Date calc ───────────────────── */
-
 function getSuggestedPaymentDate(cutoffDay: number): Date {
   const now = new Date();
-  let d = new Date(now.getFullYear(), now.getMonth(), cutoffDay);
+  const d = new Date(now.getFullYear(), now.getMonth(), cutoffDay);
   let count = 0;
-  // Subtract 3 business days
   while (count < 3) {
     d.setDate(d.getDate() - 1);
-    // 0 = Sunday, 6 = Saturday
     if (d.getDay() !== 0 && d.getDay() !== 6) {
       count++;
     }
@@ -78,16 +71,12 @@ function getSuggestedPaymentDate(cutoffDay: number): Date {
   return d;
 }
 
-/* ───────────────────── Constants ───────────────────── */
-
 const CARD_COLORS: Record<string, string> = {
   smartcash: "#38bdf8",
   banesco: "#f97316",
   "global-mc": "#a78bfa",
   "global-tc-gg": "#fb7185",
 };
-
-/* ───────────────────── Insurance calc ───────────────────── */
 
 function calcularSeguro(
   seguro_tipo: string,
@@ -99,64 +88,80 @@ function calcularSeguro(
   let result = 0;
   switch (seguro_tipo) {
     case "smartcash": {
-      const { base, pct, itbms, umbral } = seguro_params;
+      const { base = 0, pct = 0, itbms = 0, umbral = 0 } = seguro_params || {};
       result = saldo <= umbral ? base : saldo * pct * (1 + itbms);
       break;
     }
     case "por_millar_fraccion": {
-      result = Math.ceil(saldo / 1000) * seguro_params.costo_por_millar;
+      result = Math.ceil(saldo / 1000) * (seguro_params?.costo_por_millar || 0);
       break;
     }
     case "por_millar_diario": {
-      result = (saldo / 1000) * seguro_params.costo_por_millar * (diasMes / 30);
+      result = (saldo / 1000) * (seguro_params?.costo_por_millar || 0) * (diasMes / 30);
       break;
     }
   }
   return Math.round(result * 100) / 100;
 }
 
-/* ───────────────────── Component ───────────────────── */
-
 export function FlujoMensualClient({
   tarjetas: initialTarjetas,
+  tarjetasConfig,
+  cuentas,
   disponible,
   cuentasDisponible,
+  onReload,
 }: Props) {
+  const toast = useToast();
   const [tarjetas, setTarjetas] = useState(initialTarjetas);
   const [consolidar, setConsolidar] = useState(false);
   const [showCuentas, setShowCuentas] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    setTarjetas(initialTarjetas);
+  }, [initialTarjetas]);
+
+  const hasBanesco = useMemo(() => tarjetas.some((t) => t.id === "banesco"), [tarjetas]);
+
   const handleSave = async () => {
     setSaving(true);
     try {
-      // Fetch full config to preserve other data (like id, tipo, fechas) and only update saldos
-      const res = await fetch("/api/tarjetas");
-      const currentData = await res.json() as { tarjetas: { id: string; saldo: number; [key: string]: unknown }[] };
+      // 1. Actualizar tarjetas preservando fuentes_disponible intacto
+      const updatedTarjetas: TarjetaConfig[] = tarjetasConfig.tarjetas.map((t) => {
+        const localT = tarjetas.find((l) => l.id === t.id);
+        return localT ? { ...t, saldo: localT.saldo } : t;
+      });
+      await saveTarjetas({
+        ...tarjetasConfig,
+        tarjetas: updatedTarjetas,
+      });
 
-      const updatedTarjetas = currentData.tarjetas.map((t) => {
-        const localT = tarjetas.find(local => local.id === t.id);
-        if (localT) {
-          return { ...t, saldo: localT.saldo };
+      // 2. Sincronizar saldos de tarjetas vinculadas a cuentas (cuenta_ref)
+      let cuentasChanged = false;
+      const updatedCuentas = cuentas.map((c) => {
+        const linked = tarjetas.find((t) => t.cuenta_ref && t.cuenta_ref === c.Nombre_Cuenta);
+        if (linked && linked.saldo !== c.Ultimo_Valor) {
+          cuentasChanged = true;
+          return { ...c, Ultimo_Valor: linked.saldo };
         }
-        return t;
+        return c;
       });
+      if (cuentasChanged) {
+        await saveCuentas(updatedCuentas);
+      }
 
-      await fetch("/api/tarjetas", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tarjetas: updatedTarjetas }),
-      });
-      // Optional: show a success toast here
+      await onReload();
+      toast.success("Saldos guardados", "Tarjetas, servicios y cuentas vinculadas actualizados.");
     } catch (error) {
-      console.error("Error saving balances:", error);
+      toast.error("Error al guardar saldos", error instanceof Error ? error.message : String(error));
     } finally {
       setSaving(false);
     }
   };
 
   const updateSaldo = (id: string, newSaldo: number) => {
-    setTarjetas(prev => prev.map(t => t.id === id ? { ...t, saldo: newSaldo } : t));
+    setTarjetas((prev) => prev.map((t) => (t.id === id ? { ...t, saldo: newSaldo } : t)));
   };
 
   const now = new Date();
@@ -167,9 +172,7 @@ export function FlujoMensualClient({
     year: "numeric",
   });
 
-  /* ── Build timeline ── */
   const timeline = useMemo((): TimelineEntry[] => {
-    // Calculate insurance per card (always on original saldo)
     const cardsWithInsurance = tarjetas.map((t) => ({
       ...t,
       seguro: calcularSeguro(t.seguro_tipo, t.seguro_params, t.saldo, diasMes),
@@ -177,9 +180,9 @@ export function FlujoMensualClient({
     }));
 
     let entries: TimelineEntry[];
+    const banesco = cardsWithInsurance.find((c) => c.id === "banesco");
 
-    if (consolidar) {
-      const banesco = cardsWithInsurance.find((c) => c.id === "banesco")!;
+    if (consolidar && banesco) {
       const consolidados = cardsWithInsurance.filter(
         (c) => c.pagable_via_banesco && c.id !== "banesco"
       );
@@ -187,25 +190,20 @@ export function FlujoMensualClient({
         (c) => !c.pagable_via_banesco && c.id !== "banesco"
       );
 
-      const consolidadosEsteMes = consolidados.filter(c => c.fecha_corte <= banesco.fecha_corte);
+      const consolidadosEsteMes = consolidados.filter((c) => c.fecha_corte <= banesco.fecha_corte);
+      const sumConsSaldo = consolidadosEsteMes.reduce((s, c) => s + c.saldo, 0);
+      const sumConsSeguro = consolidadosEsteMes.reduce((s, c) => s + c.seguro, 0);
 
-      // Banesco entry includes consolidated amounts ONLY for this month
       const banescoEntry: TimelineEntry = {
         id: banesco.id,
         nombre: banesco.nombre,
         fecha_corte: banesco.fecha_corte,
         fecha_sugerida: getSuggestedPaymentDate(banesco.fecha_corte),
         color: banesco.color,
-        saldo:
-          banesco.saldo + consolidadosEsteMes.reduce((s, c) => s + c.saldo, 0),
-        seguro:
-          banesco.seguro + consolidadosEsteMes.reduce((s, c) => s + c.seguro, 0),
-        cashPayment:
-          banesco.saldo +
-          consolidadosEsteMes.reduce((s, c) => s + c.saldo, 0),
-        deduccion: 
-          banesco.saldo + 
-          consolidadosEsteMes.reduce((s, c) => s + c.saldo, 0),
+        saldo: banesco.saldo + sumConsSaldo,
+        seguro: banesco.seguro + sumConsSeguro,
+        cashPayment: banesco.saldo + sumConsSaldo,
+        deduccion: banesco.saldo + sumConsSaldo,
         balanceDespues: 0,
         consolidado: false,
         incluyeConsolidados: consolidadosEsteMes.map((c) => ({
@@ -215,7 +213,6 @@ export function FlujoMensualClient({
         })),
       };
 
-      // Direct card entries
       const directEntries: TimelineEntry[] = directos.map((c) => ({
         id: c.id,
         nombre: c.nombre,
@@ -230,7 +227,6 @@ export function FlujoMensualClient({
         consolidado: false,
       }));
 
-      // Consolidated card entries (shown dimmed, $0 cash)
       const consolidadoEntries: TimelineEntry[] = consolidados.map((c) => ({
         id: c.id,
         nombre: c.nombre,
@@ -263,12 +259,8 @@ export function FlujoMensualClient({
       }));
     }
 
-    // Sort by cut date, then name
-    entries.sort(
-      (a, b) => a.fecha_corte - b.fecha_corte || a.nombre.localeCompare(b.nombre)
-    );
+    entries.sort((a, b) => a.fecha_corte - b.fecha_corte || a.nombre.localeCompare(b.nombre));
 
-    // Running balance calculation
     const currentDay = now.getDate();
     let balance = disponible;
     for (const entry of entries) {
@@ -283,39 +275,26 @@ export function FlujoMensualClient({
     return entries;
   }, [tarjetas, disponible, consolidar, diasMes]);
 
-  /* ── Totals ── */
   const totalSeguros = tarjetas.reduce(
-    (s, t) =>
-      s + calcularSeguro(t.seguro_tipo, t.seguro_params, t.saldo, diasMes),
+    (s, t) => s + calcularSeguro(t.seguro_tipo, t.seguro_params, t.saldo, diasMes),
     0
   );
   const totalSaldos = tarjetas.reduce((s, t) => s + t.saldo, 0);
-  const totalPagos = Math.round(
-    timeline.reduce((s, t) => s + t.deduccion, 0) * 100
-  ) / 100;
+  const totalPagos = Math.round(timeline.reduce((s, t) => s + t.deduccion, 0) * 100) / 100;
   const balanceFinal = Math.round((disponible - totalPagos) * 100) / 100;
   const alcanza = balanceFinal >= 0;
-  const consumedPct = Math.min(100, Math.round((totalPagos / disponible) * 100));
+  const consumedPct = disponible > 0 ? Math.min(100, Math.round((totalPagos / disponible) * 100)) : 100;
 
   return (
     <div>
-      <PageHeader
-        title="Flujo Mensual"
-        description={`Hoy es ${fechaHoy}`}
-      >
+      <PageHeader title="Flujo Mensual" description={`Hoy es ${fechaHoy}`}>
         <Button onClick={handleSave} disabled={saving}>
           <Save className="h-4 w-4" />
           {saving ? "Guardando..." : "Guardar Saldos"}
         </Button>
       </PageHeader>
 
-      {/* ── Status banner ── */}
-      <Card
-        className={cn(
-          "mb-6 border-l-4",
-          alcanza ? "border-l-positive" : "border-l-destructive"
-        )}
-      >
+      <Card className={cn("mb-6 border-l-4", alcanza ? "border-l-positive" : "border-l-destructive")}>
         <CardContent className="py-4">
           <div className="flex items-center gap-3">
             {alcanza ? (
@@ -324,14 +303,9 @@ export function FlujoMensualClient({
               <XCircle className="h-6 w-6 text-destructive shrink-0" />
             )}
             <div>
-              <p
-                className={cn(
-                  "text-sm font-semibold",
-                  alcanza ? "text-positive" : "text-destructive"
-                )}
-              >
+              <p className={cn("text-sm font-semibold", alcanza ? "text-positive" : "text-destructive")}>
                 {alcanza
-                  ? "Alcanza para pagar todas las tarjetas"
+                  ? "Alcanza para pagar todas las tarjetas y servicios pendientes"
                   : `Falta ${formatCurrency(Math.abs(balanceFinal))} para cubrir todo`}
               </p>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -344,23 +318,10 @@ export function FlujoMensualClient({
         </CardContent>
       </Card>
 
-      {/* ── Summary stats ── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-        <StatCard
-          label="Saldo Disponible"
-          value={formatCurrency(disponible)}
-          valueClassName="text-sky-400"
-        />
-        <StatCard
-          label="Total Tarjetas"
-          value={formatCurrency(totalSaldos)}
-          valueClassName="text-destructive"
-        />
-        <StatCard
-          label="Seguros del Mes"
-          value={formatCurrency(totalSeguros)}
-          valueClassName="text-amber-400"
-        />
+        <StatCard label="Saldo Disponible" value={formatCurrency(disponible)} valueClassName="text-sky-400" />
+        <StatCard label="Total Tarjetas/Serv." value={formatCurrency(totalSaldos)} valueClassName="text-destructive" />
+        <StatCard label="Seguros del Mes" value={formatCurrency(totalSeguros)} valueClassName="text-amber-400" />
         <StatCard
           label="Balance Final"
           value={formatCurrency(balanceFinal)}
@@ -368,52 +329,46 @@ export function FlujoMensualClient({
         />
       </div>
 
-      {/* ── Progress bar ── */}
       <div className="mb-6">
         <div className="flex justify-between text-xs text-muted-foreground mb-1.5">
-          <span>Pagos vs. Disponible</span>
+          <span>Pagos pendientes vs. Disponible</span>
           <span>{consumedPct}% consumido</span>
         </div>
         <div className="h-2.5 rounded-full bg-secondary overflow-hidden">
           <div
-            className={cn(
-              "h-full rounded-full transition-all duration-500",
-              alcanza ? "bg-primary" : "bg-destructive"
-            )}
+            className={cn("h-full rounded-full transition-all duration-500", alcanza ? "bg-primary" : "bg-destructive")}
             style={{ width: `${consumedPct}%` }}
           />
         </div>
       </div>
 
-      {/* ── Consolidation toggle ── */}
-      <Card className="mb-4">
-        <CardContent className="py-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-500/10">
-                <Repeat2 className="h-4 w-4 text-orange-400" />
+      {hasBanesco && (
+        <Card className="mb-4">
+          <CardContent className="py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-500/10 shrink-0">
+                  <Repeat2 className="h-4 w-4 text-orange-400" />
+                </div>
+                <div>
+                  <p className="text-sm font-medium">Consolidar pagos vía Banesco</p>
+                  <p className="text-xs text-muted-foreground">
+                    Agrupa las tarjetas marcadas como pagables vía Banesco
+                  </p>
+                </div>
               </div>
-              <div>
-                <p className="text-sm font-medium">
-                  Consolidar pagos vía Banesco
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Pagar Smartcash y Graciela a través de Banesco
-                </p>
-              </div>
+              <Button
+                variant={consolidar ? "default" : "outline"}
+                size="sm"
+                onClick={() => setConsolidar(!consolidar)}
+              >
+                {consolidar ? "✓ Activado" : "Desactivado"}
+              </Button>
             </div>
-            <Button
-              variant={consolidar ? "default" : "outline"}
-              size="sm"
-              onClick={() => setConsolidar(!consolidar)}
-            >
-              {consolidar ? "✓ Activado" : "Desactivado"}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      )}
 
-      {/* ── Timeline table ── */}
       <Card className="mb-4">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -426,42 +381,24 @@ export function FlujoMensualClient({
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border">
-                  <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs w-10">
-                    #
-                  </th>
-                  <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs">
-                    Corte
-                  </th>
-                  <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs">
-                    Sugerido
-                  </th>
-                  <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs">
-                    Tarjeta
-                  </th>
-                  <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs">
-                    Saldo
-                  </th>
+                  <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs w-10">#</th>
+                  <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs">Corte</th>
+                  <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs">Sugerido</th>
+                  <th className="px-4 py-2.5 text-left font-medium text-muted-foreground text-xs">Tarjeta / Servicio</th>
+                  <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs">Saldo</th>
                   <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs">
                     <div className="flex items-center justify-end gap-1">
                       <Shield className="h-3 w-3" />
                       Seguro
                     </div>
                   </th>
-                  <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs">
-                    Pago
-                  </th>
-                  <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs">
-                    Balance
-                  </th>
+                  <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs">Pago</th>
+                  <th className="px-4 py-2.5 text-right font-medium text-muted-foreground text-xs">Balance</th>
                 </tr>
               </thead>
               <tbody>
-                {/* Starting balance row */}
                 <tr className="border-b border-border bg-accent/20">
-                  <td
-                    colSpan={7}
-                    className="px-4 py-2.5 font-medium text-muted-foreground text-xs"
-                  >
+                  <td colSpan={7} className="px-4 py-2.5 font-medium text-muted-foreground text-xs">
                     <div className="flex items-center gap-2">
                       <Wallet className="h-3.5 w-3.5" />
                       Saldo Disponible Inicial
@@ -472,91 +409,56 @@ export function FlujoMensualClient({
                   </td>
                 </tr>
 
-                {/* Card payment rows */}
                 {timeline.map((t, i) => {
                   const paymentNum = t.consolidado
                     ? "—"
-                    : String(
-                        timeline
-                          .slice(0, i + 1)
-                          .filter((x) => !x.consolidado).length
-                      );
+                    : String(timeline.slice(0, i + 1).filter((x) => !x.consolidado).length);
 
                   return (
                     <tr
                       key={t.id}
                       className={cn(
                         "border-b border-border/50 transition-colors",
-                        (t.consolidado || t.yaPagado)
-                          ? "opacity-40"
-                          : "hover:bg-accent/30",
-                        !t.consolidado &&
-                          t.balanceDespues < 0 &&
-                          "bg-destructive/5"
+                        t.consolidado || t.yaPagado ? "opacity-45" : "hover:bg-accent/30",
+                        !t.consolidado && t.balanceDespues < 0 && "bg-destructive/5"
                       )}
                     >
-                      <td className="px-4 py-2.5 text-muted-foreground text-xs">
-                        {paymentNum}
-                      </td>
+                      <td className="px-4 py-2.5 text-muted-foreground text-xs">{paymentNum}</td>
                       <td className="px-4 py-2.5">
-                        <Badge
-                          variant="outline"
-                          className="text-xs tabular-nums font-mono border-destructive/20 text-destructive"
-                        >
+                        <Badge variant="outline" className="text-xs tabular-nums font-mono border-destructive/20 text-destructive">
                           Día {t.fecha_corte}
                         </Badge>
                       </td>
                       <td className="px-4 py-2.5">
-                        <Badge
-                          variant="secondary"
-                          className="text-xs tabular-nums font-mono bg-sky-500/10 text-sky-500 hover:bg-sky-500/20"
-                        >
+                        <Badge variant="secondary" className="text-xs tabular-nums font-mono bg-sky-500/10 text-sky-400">
                           {t.fecha_sugerida.toLocaleDateString("es-PA", { day: "2-digit", month: "short" })}
                         </Badge>
                       </td>
                       <td className="px-4 py-2.5">
                         <div className="flex items-center gap-2">
-                          <div
-                            className="h-2.5 w-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: t.color }}
-                          />
+                          <div className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: t.color }} />
                           <div>
-                            <span
-                              className={cn(
-                                "font-medium",
-                                (t.consolidado || t.yaPagado) && "line-through"
-                              )}
-                            >
+                            <span className={cn("font-medium", (t.consolidado || t.yaPagado) && "line-through")}>
                               {t.nombre}
                             </span>
                             {t.yaPagado && !t.consolidado && (
-                              <Badge
-                                variant="secondary"
-                                className="text-[10px] ml-2 text-positive border-positive/20"
-                              >
-                                ✓ Pagado
+                              <Badge variant="positive" className="text-[10px] ml-2">
+                                ✓ Corte pasado
                               </Badge>
                             )}
                             {t.consolidado && (
-                              <Badge
-                                variant="secondary"
-                                className="text-[10px] ml-2"
-                              >
+                              <Badge variant="secondary" className="text-[10px] ml-2">
                                 {t.postergado ? "vía Banesco (Próx. Mes)" : "vía Banesco"}
                               </Badge>
                             )}
-                            {t.incluyeConsolidados &&
-                              t.incluyeConsolidados.length > 0 && (
-                                <div className="text-[10px] text-muted-foreground mt-0.5">
-                                  Incluye:{" "}
-                                  {t.incluyeConsolidados
-                                    .map(
-                                      (c) =>
-                                        `${c.nombre.split(" - ")[1] || c.nombre} (${formatCurrency(c.saldo)})`
-                                    )
-                                    .join(" + ")}
-                                </div>
-                              )}
+                            {t.incluyeConsolidados && t.incluyeConsolidados.length > 0 && (
+                              <div className="text-[10px] text-muted-foreground mt-0.5">
+                                Incluye:{" "}
+                                {t.incluyeConsolidados
+                                  .map((c) => `${c.nombre.split(" - ")[1] || c.nombre} (${formatCurrency(c.saldo)})`)
+                                  .join(" + ")}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -566,7 +468,8 @@ export function FlujoMensualClient({
                         ) : (
                           <Input
                             type="number"
-                            value={tarjetas.find(card => card.id === t.id)?.saldo || 0}
+                            inputMode="decimal"
+                            value={tarjetas.find((card) => card.id === t.id)?.saldo ?? 0}
                             onChange={(e) => updateSaldo(t.id, parseFloat(e.target.value) || 0)}
                             className="h-7 w-24 text-right text-sm tabular-nums ml-auto"
                             step="0.01"
@@ -576,14 +479,7 @@ export function FlujoMensualClient({
                       <td className="px-4 py-2.5 text-right tabular-nums text-amber-400/80">
                         {formatCurrency(t.seguro)}
                       </td>
-                      <td
-                        className={cn(
-                          "px-4 py-2.5 text-right tabular-nums font-medium",
-                          t.consolidado
-                            ? "text-muted-foreground"
-                            : "text-destructive"
-                        )}
-                      >
+                      <td className={cn("px-4 py-2.5 text-right tabular-nums font-medium", t.consolidado ? "text-muted-foreground" : "text-destructive")}>
                         {t.consolidado ? "—" : formatCurrency(t.cashPayment)}
                       </td>
                       <td
@@ -592,53 +488,25 @@ export function FlujoMensualClient({
                           t.consolidado
                             ? "text-muted-foreground"
                             : t.balanceDespues >= 0
-                              ? "text-foreground"
-                              : "text-destructive"
+                            ? "text-foreground"
+                            : "text-destructive"
                         )}
                       >
-                        {t.consolidado
-                          ? "—"
-                          : formatCurrency(t.balanceDespues)}
-                        {!t.consolidado && t.balanceDespues < 0 && (
-                          <span className="ml-1">❌</span>
-                        )}
-                        {!t.consolidado &&
-                          t.balanceDespues >= 0 &&
-                          i ===
-                            timeline.filter((x) => !x.consolidado).length -
-                              1 +
-                              timeline.filter((x) => x.consolidado).length && (
-                          <span className="ml-1">✅</span>
-                        )}
+                        {t.consolidado ? "—" : formatCurrency(t.balanceDespues)}
                       </td>
                     </tr>
                   );
                 })}
 
-                {/* Totals / Final row */}
                 <tr className="bg-accent/20">
-                  <td
-                    colSpan={4}
-                    className="px-4 py-3 font-semibold text-sm"
-                  >
-                    Totales
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums font-medium text-sm">
-                    {formatCurrency(totalSaldos)}
-                  </td>
-                  <td className="px-4 py-3 text-right tabular-nums font-medium text-sm text-amber-400">
-                    {formatCurrency(totalSeguros)}
-                  </td>
+                  <td colSpan={4} className="px-4 py-3 font-semibold text-sm">Totales</td>
+                  <td className="px-4 py-3 text-right tabular-nums font-medium text-sm">{formatCurrency(totalSaldos)}</td>
+                  <td className="px-4 py-3 text-right tabular-nums font-medium text-sm text-amber-400">{formatCurrency(totalSeguros)}</td>
                   <td className="px-4 py-3 text-right tabular-nums font-semibold text-sm">
                     <span className="block">{formatCurrency(totalPagos)}</span>
                     <span className="block text-[10px] text-muted-foreground font-normal whitespace-nowrap">Pendiente por Pagar</span>
                   </td>
-                  <td
-                    className={cn(
-                      "px-4 py-3 text-right tabular-nums font-bold text-base",
-                      balanceFinal >= 0 ? "text-positive" : "text-destructive"
-                    )}
-                  >
+                  <td className={cn("px-4 py-3 text-right tabular-nums font-bold text-base", balanceFinal >= 0 ? "text-positive" : "text-destructive")}>
                     {formatCurrency(balanceFinal)}
                   </td>
                 </tr>
@@ -648,7 +516,6 @@ export function FlujoMensualClient({
         </CardContent>
       </Card>
 
-      {/* ── Insurance breakdown ── */}
       <Card className="mb-4">
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-sm">
@@ -659,88 +526,58 @@ export function FlujoMensualClient({
         <CardContent>
           <div className="space-y-2">
             {tarjetas.map((t) => {
-              const seguro = calcularSeguro(
-                t.seguro_tipo,
-                t.seguro_params,
-                t.saldo,
-                diasMes
-              );
+              const seguro = calcularSeguro(t.seguro_tipo, t.seguro_params, t.saldo, diasMes);
               const formulaLabel =
                 t.seguro_tipo === "smartcash"
-                  ? t.saldo <= t.seguro_params.umbral
+                  ? t.saldo <= (t.seguro_params?.umbral || 0)
                     ? "Tarifa fija"
                     : "0.25% + ITBMS"
                   : t.seguro_tipo === "por_millar_fraccion"
-                    ? `${Math.ceil(t.saldo / 1000)} × B/. ${t.seguro_params.costo_por_millar}`
-                    : `B/. ${t.seguro_params.costo_por_millar}/millar × ${diasMes}d`;
+                  ? `${Math.ceil(t.saldo / 1000)} × B/. ${t.seguro_params?.costo_por_millar || 0}`
+                  : `B/. ${t.seguro_params?.costo_por_millar || 0}/millar × ${diasMes}d`;
 
               return (
-                <div
-                  key={t.id}
-                  className="flex items-center justify-between text-sm"
-                >
+                <div key={t.id} className="flex items-center justify-between text-sm">
                   <div className="flex items-center gap-2">
-                    <div
-                      className="h-2 w-2 rounded-full shrink-0"
-                      style={{
-                        backgroundColor: CARD_COLORS[t.id] || "#6b7280",
-                      }}
-                    />
+                    <div className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: CARD_COLORS[t.id] || "#6b7280" }} />
                     <span className="text-muted-foreground">{t.nombre}</span>
-                    <span className="text-[10px] text-muted-foreground/60">
-                      ({formulaLabel})
-                    </span>
+                    <span className="text-[10px] text-muted-foreground/60">({formulaLabel})</span>
                   </div>
-                  <span className="tabular-nums text-amber-400">
-                    {formatCurrency(seguro)}
-                  </span>
+                  <span className="tabular-nums text-amber-400">{formatCurrency(seguro)}</span>
                 </div>
               );
             })}
             <div className="flex items-center justify-between pt-2 border-t border-border">
               <span className="font-medium text-sm">Total Seguros</span>
-              <span className="tabular-nums font-semibold text-amber-400">
-                {formatCurrency(totalSeguros)}
-              </span>
+              <span className="tabular-nums font-semibold text-amber-400">{formatCurrency(totalSeguros)}</span>
             </div>
           </div>
         </CardContent>
       </Card>
 
-      {/* ── Source accounts ── */}
       <Card>
         <CardHeader>
           <button
-            className="flex items-center justify-between w-full text-left"
+            type="button"
+            className="flex items-center justify-between w-full text-left cursor-pointer"
             onClick={() => setShowCuentas(!showCuentas)}
           >
-            <CardTitle className="text-sm">
-              Cuentas disponibles ({cuentasDisponible.length})
-            </CardTitle>
-            {showCuentas ? (
-              <ChevronUp className="h-4 w-4 text-muted-foreground" />
-            ) : (
-              <ChevronDown className="h-4 w-4 text-muted-foreground" />
-            )}
+            <CardTitle className="text-sm">Cuentas disponibles ({cuentasDisponible.length})</CardTitle>
+            {showCuentas ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
           </button>
         </CardHeader>
         {showCuentas && (
           <CardContent className="pt-0">
             <div className="space-y-2">
               {cuentasDisponible.map((c) => (
-                <div
-                  key={c.nombre}
-                  className="flex items-center justify-between text-sm"
-                >
+                <div key={c.nombre} className="flex items-center justify-between text-sm">
                   <span className="text-muted-foreground">{c.nombre}</span>
                   <span className="tabular-nums">{formatCurrency(c.valor)}</span>
                 </div>
               ))}
               <div className="flex items-center justify-between pt-2 border-t border-border">
                 <span className="font-medium">Total Disponible</span>
-                <span className="tabular-nums font-semibold text-sky-400">
-                  {formatCurrency(disponible)}
-                </span>
+                <span className="tabular-nums font-semibold text-sky-400">{formatCurrency(disponible)}</span>
               </div>
             </div>
           </CardContent>
