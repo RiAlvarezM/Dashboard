@@ -74,6 +74,7 @@ interface Props {
   initialTransacciones: Transaccion[];
   initialReglas: ReglaClasificacion[];
   tableMissing: boolean;
+  loadError?: string | null;
   onReload: () => Promise<void>;
 }
 
@@ -119,6 +120,7 @@ export function FlujoRealClient({
   initialTransacciones,
   initialReglas,
   tableMissing,
+  loadError,
   onReload,
 }: Props) {
   const toast = useToast();
@@ -522,6 +524,29 @@ export function FlujoRealClient({
         </Button>
       </PageHeader>
 
+      {loadError && (
+        <Card className="border-destructive/40 bg-destructive/5">
+          <CardContent className="py-3.5 flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+              <div className="text-xs space-y-1">
+                <p className="font-semibold text-destructive">
+                  No se pudieron leer los movimientos desde Firestore
+                </p>
+                <p className="text-muted-foreground font-mono break-all">{loadError}</p>
+                <p className="text-muted-foreground">
+                  Si ves <code className="text-foreground">Missing or insufficient permissions</code>, publica las reglas de <code className="text-foreground">web/firestore.rules</code> en Firebase Console → Firestore Database → Reglas (para habilitar lectura en <code className="text-foreground">transacciones_meses</code> y <code className="text-foreground">config</code>).
+                </p>
+              </div>
+            </div>
+            <Button variant="outline" size="sm" onClick={onReload}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Reintentar
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       {tableMissing && (
         <Card className="border-warning/40 bg-warning/5">
           <CardContent className="py-3.5 flex items-start gap-3">
@@ -580,6 +605,47 @@ export function FlujoRealClient({
             <Badge variant="outline" className="text-xs">
               {periodTx.length} movimientos
             </Badge>
+
+            {availableMonths.length > 0 && (
+              <div className="flex items-center gap-1 ml-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={selectedMonth === availableMonths[0] ? "default" : "ghost"}
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => {
+                    setSelectedYear(availableMonths[0].slice(0, 4));
+                    setSelectedMonth(availableMonths[0]);
+                  }}
+                >
+                  Último ({availableMonths[0]})
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={selectedYear === availableYears[0] && selectedMonth === "ALL" ? "default" : "ghost"}
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => {
+                    setSelectedYear(availableYears[0]);
+                    setSelectedMonth("ALL");
+                  }}
+                >
+                  Año {availableYears[0]}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={selectedYear === "ALL" && selectedMonth === "ALL" ? "default" : "ghost"}
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => {
+                    setSelectedYear("ALL");
+                    setSelectedMonth("ALL");
+                  }}
+                >
+                  Todo
+                </Button>
+              </div>
+            )}
           </div>
 
           <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">

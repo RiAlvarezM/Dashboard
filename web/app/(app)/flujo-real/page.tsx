@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { getTransacciones, getReglasClasificacion } from "@/lib/data";
+import { getTransacciones, getReglasClasificacion, getAuthHeaders } from "@/lib/data";
 import { DEFAULT_REGLAS_CLASIFICACION } from "@/lib/expense-parser";
 import { FlujoRealClient } from "./flujo-real-client";
 import type { Transaccion, ReglaClasificacion } from "@/types";
@@ -10,19 +10,46 @@ export default function FlujoRealPage() {
   const [transacciones, setTransacciones] = useState<Transaccion[]>([]);
   const [reglas, setReglas] = useState<ReglaClasificacion[]>(DEFAULT_REGLAS_CLASIFICACION);
   const [tableMissing, setTableMissing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(async () => {
+    setLoadError(null);
     try {
-      const [txRes, rules] = await Promise.all([
-        getTransacciones(),
-        getReglasClasificacion(),
-      ]);
+      const txRes = await getTransacciones();
+      let rules = DEFAULT_REGLAS_CLASIFICACION;
+      try {
+        rules = await getReglasClasificacion();
+      } catch (ruleErr) {
+        console.warn("No se pudieron leer reglas personalizadas, usando defaults:", ruleErr);
+      }
       setTransacciones(txRes.rows);
       setTableMissing(txRes.tableMissing);
       setReglas(rules);
-    } catch (error) {
-      console.error("Error loading flujo real:", error);
+    } catch (clientErr) {
+      const clientMsg = clientErr instanceof Error ? clientErr.message : String(clientErr);
+      console.warn("Lectura directa de Firestore falló, intentando fallback API:", clientMsg);
+
+      // Fallback autenticado vía Firebase Admin SDK si las reglas cliente aún no están publicadas
+      try {
+        const headers = await getAuthHeaders();
+        const res = await fetch("/api/flujo-real", { headers });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            rows: Transaccion[];
+            rules: ReglaClasificacion[];
+          };
+          setTransacciones(data.rows || []);
+          setReglas(data.rules?.length ? data.rules : DEFAULT_REGLAS_CLASIFICACION);
+          setTableMissing(false);
+          setLoadError(null);
+          return;
+        }
+      } catch (apiErr) {
+        console.error("Fallback API también falló:", apiErr);
+      }
+
+      setLoadError(clientMsg);
     } finally {
       setLoading(false);
     }
@@ -48,6 +75,7 @@ export default function FlujoRealPage() {
       initialTransacciones={transacciones}
       initialReglas={reglas}
       tableMissing={tableMissing}
+      loadError={loadError}
       onReload={loadData}
     />
   );
