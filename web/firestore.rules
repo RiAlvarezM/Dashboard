@@ -8,37 +8,54 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() && (
         request.auth.token.role == 'admin' ||
-        (exists(/databases/$(database)/documents/user_profiles/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/user_profiles/$(request.auth.uid)).data.rol == 'admin')
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.rol == 'admin')
       );
     }
 
-    // Perfiles de usuarios: cualquier autenticado lee su perfil; solo admin gestiona perfiles
-    match /user_profiles/{userId} {
+    // Colección existente `users` (compatible con approved/fullName + rol/permisos)
+    match /users/{userId} {
       allow read: if isSignedIn();
       allow write: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
     }
 
-    // Colecciones financieras del dashboard (requieren usuario autenticado)
-    match /cuentas/{docId} {
+    // Colecciones existentes de Patrimonio Alvarez Gamboa
+    match /accounts/{docId} {
       allow read, write: if isSignedIn();
     }
-    match /networth/{docId} {
+    match /networthHistory/{docId} {
       allow read, write: if isSignedIn();
     }
-    match /propiedades/{docId} {
+    match /properties/{docId} {
+      allow read, write: if isSignedIn();
+    }
+    match /vehicles/{docId} {
+      allow read, write: if isSignedIn();
+    }
+    match /loanDetails/{loanId} {
+      allow read, write: if isSignedIn();
+      match /schedule/{paymentId} {
+        allow read, write: if isSignedIn();
+      }
+    }
+    match /loyaltyPrograms/{docId} {
+      allow read, write: if isSignedIn();
+    }
+    match /transactions/{docId} {
+      allow read, write: if isSignedIn();
+    }
+
+    // Nuevas colecciones del Dashboard (Día a Día, Reglas, Flujo Anual, Config)
+    match /transacciones_meses/{monthId} {
+      allow read, write: if isSignedIn();
+    }
+    match /puntosHistory/{docId} {
       allow read, write: if isSignedIn();
     }
     match /flows/{docId} {
       allow read, write: if isSignedIn();
     }
-    match /puntos/{docId} {
-      allow read, write: if isSignedIn();
-    }
     match /config/{docId} {
-      allow read, write: if isSignedIn();
-    }
-    match /transacciones_meses/{monthId} {
       allow read, write: if isSignedIn();
     }
   }

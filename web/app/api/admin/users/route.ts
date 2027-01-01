@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyFirebaseToken } from "@/app/api/lib";
 import type { ModuleKey, UserPermissions, UserProfile, UserRole } from "@/types";
 
+const USERS_COL = "users";
+
 const ALL_MODULES: ModuleKey[] = [
   "analisis",
   "patrimonio",
@@ -43,17 +45,17 @@ async function verifyCaller(req: NextRequest) {
     };
   }
 
-  const profilesSnap = await admin.db.collection("user_profiles").get();
-  const profiles: UserProfile[] = profilesSnap.docs.map((d) => {
+  const usersSnap = await admin.db.collection(USERS_COL).get();
+  const profiles: UserProfile[] = usersSnap.docs.map((d) => {
     const r = d.data();
     const role = (r.rol as UserRole) || "miembro";
     return {
       id: d.id,
       email: String(r.email || ""),
-      nombre: String(r.nombre || ""),
+      nombre: String(r.fullName || r.nombre || ""),
       alias: String(r.alias || ""),
       rol: role,
-      activo: r.activo !== false,
+      activo: r.approved !== undefined ? Boolean(r.approved) : r.activo !== false,
       permisos:
         r.permisos && Object.keys(r.permisos).length > 0
           ? (r.permisos as UserPermissions)
@@ -63,32 +65,45 @@ async function verifyCaller(req: NextRequest) {
   });
 
   const hasAnyAdmin = profiles.some((p) => p.rol === "admin");
-  let callerProfile = profiles.find((p) => p.id === decoded.uid);
+  const callerProfile = profiles.find((p) => p.id === decoded.uid);
 
-  // Bootstrap automático: el primer usuario se promueve a admin
-  if (!callerProfile && !hasAnyAdmin) {
+  // Bootstrap automático: si ningún usuario tiene rol admin aún, promover al usuario actual manteniendo approved/fullName
+  if (!hasAnyAdmin) {
+    const existingDoc = callerProfile;
     const bootstrap: UserProfile = {
       id: decoded.uid,
-      email: decoded.email || "",
-      nombre: decoded.name || decoded.email?.split("@")[0] || "Admin",
-      alias: "",
+      email: existingDoc?.email || decoded.email || "",
+      nombre: existingDoc?.nombre || decoded.name || decoded.email?.split("@")[0] || "Admin",
+      alias: existingDoc?.alias || "",
       rol: "admin",
       activo: true,
       permisos: defaultPermissionsForRole("admin"),
-      created_at: new Date().toISOString(),
+      created_at: existingDoc?.created_at || new Date().toISOString(),
     };
-    await admin.db.collection("user_profiles").doc(decoded.uid).set(bootstrap);
-    callerProfile = bootstrap;
-    profiles.push(bootstrap);
+    await admin.db
+      .collection(USERS_COL)
+      .doc(decoded.uid)
+      .set(
+        {
+          email: bootstrap.email,
+          fullName: bootstrap.nombre,
+          approved: true,
+          rol: "admin",
+          alias: bootstrap.alias,
+          permisos: bootstrap.permisos,
+        },
+        { merge: true }
+      );
+    if (existingDoc) {
+      existingDoc.rol = "admin";
+      existingDoc.permisos = bootstrap.permisos;
+    } else {
+      profiles.push(bootstrap);
+    }
   }
 
-  const isAdmin = callerProfile?.rol === "admin" || !hasAnyAdmin;
-  return {
-    admin,
-    decoded,
-    profiles,
-    isAdmin,
-  };
+  const isAdmin = (callerProfile?.rol === "admin") || !hasAnyAdmin;
+  return { admin, decoded, profiles, isAdmin };
 }
 
 export async function GET(req: NextRequest) {
@@ -207,15 +222,14 @@ export async function POST(req: NextRequest) {
     await ctx.admin.auth.setCustomUserClaims(created.uid, { role: rol });
 
     await ctx.admin.db
-      .collection("user_profiles")
+      .collection(USERS_COL)
       .doc(created.uid)
       .set({
-        id: created.uid,
         email,
-        nombre,
+        fullName: nombre,
+        approved: true,
         alias,
         rol,
-        activo: true,
         permisos,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
@@ -271,16 +285,15 @@ export async function PUT(req: NextRequest) {
     await ctx.admin.auth.setCustomUserClaims(body.id, { role: rol });
 
     await ctx.admin.db
-      .collection("user_profiles")
+      .collection(USERS_COL)
       .doc(body.id)
       .set(
         {
-          id: body.id,
           email: body.email || "",
-          nombre: body.nombre || "",
+          fullName: body.nombre || "",
+          approved: activo,
           alias: body.alias || "",
           rol,
-          activo,
           permisos: body.permisos || defaultPermissionsForRole(rol),
           updated_at: new Date().toISOString(),
         },
@@ -324,7 +337,7 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    await ctx.admin.db.collection("user_profiles").doc(id).delete();
+    await ctx.admin.db.collection(USERS_COL).doc(id).delete();
     await ctx.admin.auth.deleteUser(id);
 
     return NextResponse.json({ ok: true });
